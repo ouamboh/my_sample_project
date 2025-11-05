@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Map Source to Target</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f9fafb;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --primary: #2563eb;
+      --primary-600: #1d4ed8;
+      --error: #dc2626;
+      --focus: #1d4ed8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 40px auto;
+      padding: 0 16px;
+    }
+
+    .visually-hidden {
+      position: absolute !important;
+      height: 1px; width: 1px;
+      overflow: hidden;
+      clip: rect(1px, 1px, 1px, 1px);
+      white-space: nowrap;
+      border: 0; padding: 0; margin: -1px;
+    }
+
+    /* Rows list */
+    .rows {
+      display: grid;
+      gap: 12px;
+    }
+
+    .mapping-row {
+      display: grid;
+      gap: 8px 12px;
+      align-items: start;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+
+    /* Responsive grid areas */
+    @media (min-width: 601px) {
+      .mapping-row {
+        grid-template-columns: 1fr 1fr 1fr auto;
+        grid-template-areas: "source target codelist remove";
+      }
+    }
+    @media (max-width: 600px) {
+      .mapping-row {
+        grid-template-columns: 1fr auto;
+        grid-template-areas:
+          "source remove"
+          "target remove"
+          "codelist remove";
+      }
+    }
+
+    .source-group { grid-area: source; }
+    .target-group { grid-area: target; }
+    .codelist-group { grid-area: codelist; }
+    .remove-btn   { grid-area: remove; justify-self: end; align-self: start; }
+
+    .field-group label {
+      display: inline-block;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .field-group select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+      font-size: 1rem;
+      appearance: none;
+    }
+
+    .field-group select:focus-visible,
+    .btn:focus-visible,
+    .icon-btn:focus-visible {
+      outline: 3px solid color-mix(in srgb, var(--focus) 60%, transparent);
+      outline-offset: 2px;
+    }
+
+    .field-group.has-error select {
+      border-color: var(--error);
+      background: #fff5f5;
+    }
+
+    .error-text {
+      margin-top: 6px;
+      color: var(--error);
+      font-size: 0.85rem;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+
+    .btn.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .btn.primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .btn.primary:not(:disabled):hover {
+      background: var(--primary-600);
+      border-color: var(--primary-600);
+    }
+
+    .btn.add {
+      border-style: dashed;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .icon-btn:hover {
+      background: #f3f4f6;
+      color: #111827;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      background: #111827;
+      color: #fff;
+      padding: 12px 14px;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity .2s ease, transform .2s ease;
+      pointer-events: none;
+      z-index: 1000;
+      min-width: 220px;
+      text-align: center;
+      font-size: 0.95rem;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1 class="visually-hidden">Map Source to Target</h1>
+
+    <form id="mappingForm" novalidate>
+      <div id="rows" class="rows" role="list"></div>
+
+      <div class="controls">
+        <button type="button" id="addRowBtn" class="btn add" aria-label="Add mapping row">+ Add row</button>
+        <button type="submit" id="submitBtn" class="btn primary" disabled aria-disabled="true">Submit</button>
+      </div>
+    </form>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script>
+    // Options
+    const SOURCES = ["Alpha", "Beta", "Gamma", "Delta"];
+    const TARGETS = ["One", "Two", "Three", "Four"];
+    const CODELIST = ["yes", "no"]; // codelist default values
+
+    let rows = [];      // [{ id, source, target, codelist }]
+    let nextId = 1;
+
+    const rowsEl = document.getElementById("rows");
+    const addBtn = document.getElementById("addRowBtn");
+    const submitBtn = document.getElementById("submitBtn");
+    const formEl = document.getElementById("mappingForm");
+    const toastEl = document.getElementById("toast");
+
+    function getSelectedSourcesExcluding(excludeId) {
+      const set = new Set();
+      for (const r of rows) {
+        if (r.id !== excludeId && r.source) set.add(r.source);
+      }
+      return set;
+    }
+
+    function validate(currentRows = rows) {
+      // Compute duplicates for Source
+      const counts = currentRows.reduce((m, r) => {
+        if (r.source) m[r.source] = (m[r.source] || 0) + 1;
+        return m;
+      }, {});
+      const errors = new Map();
+      for (const r of currentRows) {
+        const e = {};
+        if (!r.source) e.source = "Source is required";
+        else if (counts[r.source] > 1) e.source = "Duplicate source";
+        if (!r.target) e.target = "Target is required";
+        // Codelist: optional by default. Add validation here if it must be required.
+        errors.set(r.id, e);
+      }
+      return errors;
+    }
+
+    function isFormValid(errors) {
+      for (const e of errors.values()) {
+        if (e.source || e.target) return false;
+      }
+      return rows.length > 0;
+    }
+
+    function handleChange(id, field, value) {
+      rows = rows.map(r => r.id === id ? { ...r, [field]: value } : r);
+      render();
+    }
+
+    function focusSource(id) {
+      const el = document.getElementById(`source-${id}`);
+      if (el) el.focus();
+    }
+
+    function addRow(shouldFocus = true) {
+      rows.push({ id: nextId++, source: "", target: "", codelist: "" });
+      render(() => {
+        if (shouldFocus) focusSource(rows[rows.length - 1].id);
+      });
+    }
+
+    function removeRow(id) {
+      const idx = rows.findIndex(r => r.id === id);
+      const nextFocusId = (rows[idx + 1] && rows[idx + 1].id) || (rows[idx - 1] && rows[idx - 1].id);
+
+      rows = rows.filter(r => r.id !== id);
+
+      if (rows.length === 0) {
+        // Always keep at least one row
+        addRow(false);
+        requestAnimationFrame(() => addBtn.focus());
+        return;
+      }
+
+      render(() => {
+        if (nextFocusId) {
+          focusSource(nextFocusId);
+        } else {
+          addBtn.focus();
+        }
+      });
+    }
+
+    function showToast(message) {
+      toastEl.textContent = message;
+      toastEl.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        toastEl.classList.remove("show");
+        toastEl.textContent = "";
+      }, 3000);
+    }
+
+    function render(callback) {
+      const errors = validate(rows);
+      rowsEl.innerHTML = "";
+
+      rows.forEach((r, idx) => {
+        const rowNumber = idx + 1;
+
+        const row = document.createElement("div");
+        row.className = "mapping-row";
+        row.setAttribute("role", "listitem");
+
+        // Source group
+        const srcGroup = document.createElement("div");
+        srcGroup.className = "field-group source-group";
+
+        const srcLabel = document.createElement("label");
+        const srcId = `source-${r.id}`;
+        srcLabel.setAttribute("for", srcId);
+        srcLabel.textContent = `Source mapping row ${rowNumber}`;
+        srcGroup.appendChild(srcLabel);
+
+        const srcSelect = document.createElement("select");
+        srcSelect.id = srcId;
+        srcSelect.setAttribute("aria-label", `Source mapping row ${rowNumber}`);
+        srcSelect.addEventListener("change", (e) => handleChange(r.id, "source", e.target.value));
+
+        // Placeholder
+        const srcPh = document.createElement("option");
+        srcPh.value = "";
+        srcPh.textContent = "Choose a source...";
+        srcSelect.appendChild(srcPh);
+
+        const disabledSet = getSelectedSourcesExcluding(r.id);
+        for (const val of SOURCES) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = val;
+          if (disabledSet.has(val)) opt.disabled = true;
+          srcSelect.appendChild(opt);
+        }
+        srcSelect.value = r.source;
+
+        const srcErr = errors.get(r.id).source;
+        if (srcErr) {
+          srcGroup.classList.add("has-error");
+          srcSelect.setAttribute("aria-invalid", "true");
+          const errEl = document.createElement("div");
+          errEl.className = "error-text";
+          errEl.id = `error-source-${r.id}`;
+          errEl.setAttribute("role", "alert");
+          errEl.textContent = srcErr;
+          srcSelect.setAttribute("aria-describedby", errEl.id);
+          srcGroup.appendChild(errEl);
+        }
+        row.appendChild(srcGroup);
+
+        // Target group
+        const tgtGroup = document.createElement("div");
+        tgtGroup.className = "field-group target-group";
+
+        const tgtLabel = document.createElement("label");
+        const tgtId = `target-${r.id}`;
+        tgtLabel.setAttribute("for", tgtId);
+        tgtLabel.textContent = `Target mapping row ${rowNumber}`;
+        tgtGroup.appendChild(tgtLabel);
+
+        const tgtSelect = document.createElement("select");
+        tgtSelect.id = tgtId;
+        tgtSelect.setAttribute("aria-label", `Target mapping row ${rowNumber}`);
+        tgtSelect.addEventListener("change", (e) => handleChange(r.id, "target", e.target.value));
+
+        const tgtPh = document.createElement("option");
+        tgtPh.value = "";
+        tgtPh.textContent = "Choose a target...";
+        tgtSelect.appendChild(tgtPh);
+
+        for (const val of TARGETS) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = val;
+          tgtSelect.appendChild(opt);
+        }
+        tgtSelect.value = r.target;
+
+        const tgtErr = errors.get(r.id).target;
+        if (tgtErr) {
+          tgtGroup.classList.add("has-error");
+          tgtSelect.setAttribute("aria-invalid", "true");
+          const errEl = document.createElement("div");
+          errEl.className = "error-text";
+          errEl.id = `error-target-${r.id}`;
+          errEl.setAttribute("role", "alert");
+          errEl.textContent = tgtErr;
+          tgtSelect.setAttribute("aria-describedby", errEl.id);
+          tgtGroup.appendChild(errEl);
+        }
+        row.appendChild(tgtGroup);
+
+        // Codelist group
+        const codeGroup = document.createElement("div");
+        codeGroup.className = "field-group codelist-group";
+
+        const codeLabel = document.createElement("label");
+        const codeId = `codelist-${r.id}`;
+        codeLabel.setAttribute("for", codeId);
+        codeLabel.textContent = `Codelist mapping row ${rowNumber}`;
+        codeGroup.appendChild(codeLabel);
+
+        const codeSelect = document.createElement("select");
+        codeSelect.id = codeId;
+        codeSelect.setAttribute("aria-label", `Codelist mapping row ${rowNumber}`);
+        codeSelect.addEventListener("change", (e) => handleChange(r.id, "codelist", e.target.value));
+
+        const codePh = document.createElement("option");
+        codePh.value = "";
+        codePh.textContent = "Choose codelist...";
+        codeSelect.appendChild(codePh);
+
+        for (const val of CODELIST) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = val;
+          codeSelect.appendChild(opt);
+        }
+        codeSelect.value = r.codelist;
+
+        // No validation error shown for codelist (optional by default)
+        codeGroup.appendChild(codeSelect);
+        row.appendChild(codeGroup);
+
+        // Remove button (icon)
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "icon-btn remove-btn";
+        rmBtn.setAttribute("aria-label", `Remove mapping row ${rowNumber}`);
+        rmBtn.title = `Remove row ${rowNumber}`;
+        rmBtn.innerHTML = '<span aria-hidden="true" style="font-size:18px;line-height:1;">&times;</span>';
+
+        rmBtn.addEventListener("click", () => removeRow(r.id));
+        rmBtn.addEventListener("keydown", (ev) => {
+          if (ev.key === "Delete") {
+            ev.preventDefault();
+            removeRow(r.id);
+          }
+        });
+
+        row.appendChild(rmBtn);
+        rowsEl.appendChild(row);
+      });
+
+      const formOk = isFormValid(errors);
+      submitBtn.disabled = !formOk;
+      submitBtn.setAttribute("aria-disabled", String(!formOk));
+
+      if (typeof callback === "function") callback();
+    }
+
+    // Events
+    addBtn.addEventListener("click", () => addRow(true));
+
+    formEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const errors = validate(rows);
+      if (!isFormValid(errors)) return;
+
+      const payload = rows.map(r => ({ source: r.source, target: r.target, codelist: r.codelist }));
+      console.log("Submitted mappings:", payload);
+      showToast("Mappings submitted");
+    });
+
+    // Initialize with one empty row
+    addRow(true);
+  </script>
+</body>
+</html>
